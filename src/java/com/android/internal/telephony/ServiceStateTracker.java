@@ -2398,6 +2398,12 @@ public class ServiceStateTracker extends Handler {
             showSpn = false;
             spn = null;
         }
+        if (spn != null) {
+            String localizedSpn = CarrierNameLocalizer.forName(mPhone.getContext(), spn);
+            if (localizedSpn != null) {
+                spn = localizedSpn;
+            }
+        }
         dataSpn = spn;
         showSpn = !noService && !TextUtils.isEmpty(spn)
                 && ((rule & CARRIER_NAME_DISPLAY_BITMASK_SHOW_SPN)
@@ -4808,9 +4814,17 @@ public class ServiceStateTracker extends Handler {
             return;
         }
 
-        servicestate.setOperatorName(
-                filterOperatorNameByPattern(servicestate.getOperatorAlphaLong()),
-                filterOperatorNameByPattern(servicestate.getOperatorAlphaShort()),
+        String operatorAlphaLong =
+                filterOperatorNameByPattern(servicestate.getOperatorAlphaLong());
+        String operatorAlphaShort =
+                filterOperatorNameByPattern(servicestate.getOperatorAlphaShort());
+        String localizedName = CarrierNameLocalizer.forNetwork(mPhone.getContext(),
+                servicestate.getOperatorNumeric(), operatorAlphaLong);
+        if (localizedName != null) {
+            operatorAlphaLong = localizedName;
+            operatorAlphaShort = localizedName;
+        }
+        servicestate.setOperatorName(operatorAlphaLong, operatorAlphaShort,
                 servicestate.getOperatorNumeric());
 
         List<NetworkRegistrationInfo> networkRegistrationInfos =
@@ -4829,10 +4843,18 @@ public class ServiceStateTracker extends Handler {
         if (cellIdentity == null) {
             return;
         }
-        cellIdentity.setOperatorAlphaLong(
-                filterOperatorNameByPattern((String) cellIdentity.getOperatorAlphaLong()));
-        cellIdentity.setOperatorAlphaShort(
-                filterOperatorNameByPattern((String) cellIdentity.getOperatorAlphaShort()));
+        String operatorAlphaLong =
+                filterOperatorNameByPattern((String) cellIdentity.getOperatorAlphaLong());
+        String operatorAlphaShort =
+                filterOperatorNameByPattern((String) cellIdentity.getOperatorAlphaShort());
+        String localizedName = CarrierNameLocalizer.forNetwork(mPhone.getContext(),
+                cellIdentity.getPlmn(), operatorAlphaLong);
+        if (localizedName != null) {
+            operatorAlphaLong = localizedName;
+            operatorAlphaShort = localizedName;
+        }
+        cellIdentity.setOperatorAlphaLong(operatorAlphaLong);
+        cellIdentity.setOperatorAlphaShort(operatorAlphaShort);
     }
 
     /**

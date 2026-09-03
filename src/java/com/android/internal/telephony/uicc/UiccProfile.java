@@ -59,6 +59,7 @@ import android.util.Log;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.telephony.CarrierAppUtils;
+import com.android.internal.telephony.CarrierNameLocalizer;
 import com.android.internal.telephony.CarrierPrivilegesTracker;
 import com.android.internal.telephony.CommandsInterface;
 import com.android.internal.telephony.IccCard;
@@ -191,6 +192,15 @@ public class UiccProfile extends IccCard {
         }
     };
     private boolean mUserUnlockReceiverRegistered;
+
+    private final BroadcastReceiver mLocaleChangedReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            // The localized display name of the SIM follows the system language.
+            mHandler.post(UiccProfile.this::handleCarrierNameOverride);
+        }
+    };
+    private boolean mLocaleChangedReceiverRegistered;
 
     private final CarrierConfigManager.CarrierConfigChangeListener mCarrierConfigChangeListener =
             new CarrierConfigManager.CarrierConfigChangeListener() {
@@ -345,6 +355,11 @@ public class UiccProfile extends IccCard {
         // Listener callback directly handles config change and thus runs on handler thread
         mCarrierConfigManager.registerCarrierConfigChangeListener(mHandler::post,
                 mCarrierConfigChangeListener);
+        if (CarrierNameLocalizer.isEnabled(c)) {
+            c.registerReceiver(mLocaleChangedReceiver,
+                    new IntentFilter(Intent.ACTION_LOCALE_CHANGED));
+            mLocaleChangedReceiverRegistered = true;
+        }
     }
 
     /**
@@ -381,6 +396,10 @@ public class UiccProfile extends IccCard {
             if (mCarrierConfigManager != null && mCarrierConfigChangeListener != null) {
                 mCarrierConfigManager.unregisterCarrierConfigChangeListener(
                         mCarrierConfigChangeListener);
+            }
+            if (mLocaleChangedReceiverRegistered) {
+                mContext.unregisterReceiver(mLocaleChangedReceiver);
+                mLocaleChangedReceiverRegistered = false;
             }
 
             if (mCatService != null) mCatService.dispose();
@@ -552,6 +571,13 @@ public class UiccProfile extends IccCard {
 
         CharSequence oldSubName = subInfo.getDisplayName();
         String newCarrierName = mTelephonyManager.getSimOperatorName(subId);
+        if (nameSource == SubscriptionManager.NAME_SOURCE_SIM_SPN) {
+            // A service provider name that stands for a localized carrier is shown translated.
+            String localizedName = CarrierNameLocalizer.forName(mContext, newCarrierName);
+            if (localizedName != null) {
+                newCarrierName = localizedName;
+            }
+        }
 
         if (!TextUtils.isEmpty(newCarrierName) && !newCarrierName.equals(oldSubName)) {
             log("sim name[" + mPhoneId + "] = " + newCarrierName);
