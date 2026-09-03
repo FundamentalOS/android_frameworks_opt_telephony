@@ -41,6 +41,7 @@ import android.util.LocalLog;
 import android.util.SparseArray;
 
 import com.android.internal.R;
+import com.android.internal.telephony.CarrierNameLocalizer;
 import com.android.internal.telephony.GsmCdmaPhone;
 import com.android.internal.telephony.Phone;
 import com.android.internal.telephony.cdnr.EfData.EFSource;
@@ -286,6 +287,10 @@ public class CarrierDisplayNameResolver {
         String registeredPlmnNumeric = getServiceState().getOperatorNumeric();
 
         String spn = getEfSpn();
+        String localizedSpn = CarrierNameLocalizer.forName(mContext, spn);
+        if (localizedSpn != null) {
+            spn = localizedSpn;
+        }
 
         // Resolve the PLMN network name
         List<OperatorPlmnInfo> efOpl = getEfOpl();
@@ -312,6 +317,11 @@ public class CarrierDisplayNameResolver {
         if (TextUtils.isEmpty(plmn)) {
             plmn = TextUtils.isEmpty(registeredPlmnName) ? registeredPlmnNumeric
                     : registeredPlmnName;
+        }
+        String localizedPlmn = CarrierNameLocalizer.forNetwork(mContext, registeredPlmnNumeric,
+                plmn);
+        if (localizedPlmn != null) {
+            plmn = localizedPlmn;
         }
 
         boolean showSpn = displayRule.shouldShowSpn(spn);
