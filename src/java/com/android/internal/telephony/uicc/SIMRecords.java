@@ -40,6 +40,7 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.telephony.CommandsInterface;
 import com.android.internal.telephony.MccTable;
 import com.android.internal.telephony.SmsConstants;
+import com.android.internal.telephony.flags.Flags;
 import com.android.internal.telephony.gsm.SimTlv;
 import com.android.internal.telephony.uicc.IccCardApplicationStatus.AppType;
 import com.android.telephony.Rlog;
@@ -121,6 +122,8 @@ public class SIMRecords extends IccRecords {
     }
 
     // ***** Constants
+    private static final int MIN_MWIS_RECORD_LENGTH = 2; // TS 51.011 10.3.45 (Status + Count)
+    private static final int MIN_CPHS_MWI_RECORD_LENGTH = 1; // CPHS4_2 B4.2.3
 
     // From TS 51.011 EF[SPDI] section
     static final int TAG_SPDI = 0xA3;
@@ -165,8 +168,10 @@ public class SIMRecords extends IccRecords {
     private static final int EVENT_GET_ICCID_DONE = 4 + SIM_RECORD_EVENT_BASE;
     private static final int EVENT_GET_MBI_DONE = 5 + SIM_RECORD_EVENT_BASE;
     private static final int EVENT_GET_MBDN_DONE = 6 + SIM_RECORD_EVENT_BASE;
-    private static final int EVENT_GET_MWIS_DONE = 7 + SIM_RECORD_EVENT_BASE;
-    private static final int EVENT_GET_VOICE_MAIL_INDICATOR_CPHS_DONE = 8 + SIM_RECORD_EVENT_BASE;
+    @VisibleForTesting
+    static final int EVENT_GET_MWIS_DONE = 7 + SIM_RECORD_EVENT_BASE;
+    @VisibleForTesting
+    static final int EVENT_GET_VOICE_MAIL_INDICATOR_CPHS_DONE = 8 + SIM_RECORD_EVENT_BASE;
     private static final int EVENT_GET_AD_DONE = 9 + SIM_RECORD_EVENT_BASE; // Admin data on SIM
     private static final int EVENT_GET_MSISDN_DONE = 10 + SIM_RECORD_EVENT_BASE;
     private static final int EVENT_GET_CPHS_MAILBOX_DONE = 11 + SIM_RECORD_EVENT_BASE;
@@ -179,11 +184,13 @@ public class SIMRecords extends IccRecords {
     private static final int EVENT_SET_MBDN_DONE = 20 + SIM_RECORD_EVENT_BASE;
     private static final int EVENT_SMS_ON_SIM = 21 + SIM_RECORD_EVENT_BASE;
     private static final int EVENT_GET_SMS_DONE = 22 + SIM_RECORD_EVENT_BASE;
-    private static final int EVENT_GET_CFF_DONE = 24 + SIM_RECORD_EVENT_BASE;
+    @VisibleForTesting
+    static final int EVENT_GET_CFF_DONE = 24 + SIM_RECORD_EVENT_BASE;
     private static final int EVENT_SET_CPHS_MAILBOX_DONE = 25 + SIM_RECORD_EVENT_BASE;
     private static final int EVENT_GET_INFO_CPHS_DONE = 26 + SIM_RECORD_EVENT_BASE;
     private static final int EVENT_SET_MSISDN_DONE = 30 + SIM_RECORD_EVENT_BASE;
-    private static final int EVENT_GET_CFIS_DONE = 32 + SIM_RECORD_EVENT_BASE;
+    @VisibleForTesting
+    static final int EVENT_GET_CFIS_DONE = 32 + SIM_RECORD_EVENT_BASE;
     private static final int EVENT_GET_CSP_CPHS_DONE = 33 + SIM_RECORD_EVENT_BASE;
     private static final int EVENT_GET_GID1_DONE = 34 + SIM_RECORD_EVENT_BASE;
     private static final int EVENT_GET_GID2_DONE = 36 + SIM_RECORD_EVENT_BASE;
@@ -498,7 +505,9 @@ public class SIMRecords extends IccRecords {
 
     // Validate data is not null and not empty.
     private boolean validEfCfis(byte[] data) {
-        if (data != null) {
+        if (data != null && data.length >= 16) {
+            // EF_CFIS record size is 16 bytes per TS 51.011 Section 10.3.46.
+            // We must have at least 16 bytes to safely read and write all fields (up to offset 15).
             if (data[0] < 1 || data[0] > 4) {
                 // The MSP (Multiple Subscriber Profile) byte should be between
                 // 1 and 4 according to ETSI TS 131 102 v11.3.0 section 4.2.64.
@@ -517,7 +526,7 @@ public class SIMRecords extends IccRecords {
     public int getVoiceMessageCount() {
         boolean voiceMailWaiting = false;
         int countVoiceMessages = DEFAULT_VOICE_MESSAGE_COUNT;
-        if (mEfMWIS != null) {
+        if (mEfMWIS != null && mEfMWIS.length >= MIN_MWIS_RECORD_LENGTH) {
             // Use this data if the EF[MWIS] exists and
             // has been loaded
             // Refer TS 51.011 Section 10.3.45 for the content description
@@ -529,7 +538,7 @@ public class SIMRecords extends IccRecords {
                 countVoiceMessages = UNKNOWN_VOICE_MESSAGE_COUNT;
             }
             if (DBG) log(" VoiceMessageCount from SIM MWIS = " + countVoiceMessages);
-        } else if (mEfCPHS_MWI != null) {
+        } else if (mEfCPHS_MWI != null && mEfCPHS_MWI.length >= MIN_CPHS_MWI_RECORD_LENGTH) {
             // use voice mail count from CPHS
             int indicator = (int) (mEfCPHS_MWI[0] & 0xf);
 
@@ -603,7 +612,7 @@ public class SIMRecords extends IccRecords {
                         + " invalid mEfCfis=" + IccUtils.bytesToHexString(mEfCfis));
             }
 
-            if (mEfCff != null) {
+            if (mEfCff != null && mEfCff.length > 0) {
                 if (enable) {
                     mEfCff[0] = (byte) ((mEfCff[0] & CFF_LINE1_RESET)
                             | CFF_UNCONDITIONAL_ACTIVE);
@@ -831,6 +840,14 @@ public class SIMRecords extends IccRecords {
 
                     if (ar.exception != null) {
                         if (DBG) log("EVENT_GET_MWIS_DONE exception = " + ar.exception);
+                        mEfMWIS = null;
+                        break;
+                    }
+
+                    if (data == null || data.length < MIN_MWIS_RECORD_LENGTH) {
+                        logw("EVENT_GET_MWIS_DONE: data is null or too short: "
+                                + (data != null ? data.length : "null"), null);
+                        mEfMWIS = null;
                         break;
                     }
 
@@ -855,6 +872,15 @@ public class SIMRecords extends IccRecords {
                             log("EVENT_GET_VOICE_MAIL_INDICATOR_CPHS_DONE exception = "
                                     + ar.exception);
                         }
+                        mEfCPHS_MWI = null;
+                        break;
+                    }
+
+                    if (data == null || data.length < MIN_CPHS_MWI_RECORD_LENGTH) {
+                        logw("EVENT_GET_VOICE_MAIL_INDICATOR_CPHS_DONE: "
+                                + "data is null or too short: "
+                                + (data != null ? data.length : "null"), null);
+                        mEfCPHS_MWI = null;
                         break;
                     }
 
@@ -1508,7 +1534,7 @@ public class SIMRecords extends IccRecords {
             // Refer TS 51.011 Section 10.3.46 for the content description
             mCallForwardingStatus = (mEfCfis[1] & 0x01);
             log("EF_CFIS: callForwardingEnabled=" + mCallForwardingStatus);
-        } else if (mEfCff != null) {
+        } else if (mEfCff != null && mEfCff.length > 0) {
             mCallForwardingStatus =
                     ((mEfCff[0] & CFF_LINE1_MASK) == CFF_UNCONDITIONAL_ACTIVE) ?
                             CALL_FORWARDING_STATUS_ENABLED : CALL_FORWARDING_STATUS_DISABLED;
@@ -1661,6 +1687,14 @@ public class SIMRecords extends IccRecords {
         mFh.loadEFTransparent(EF_ICCID, obtainMessage(EVENT_GET_ICCID_DONE));
         mRecordsToLoad++;
 
+        if (Flags.loadGidEfsEarly()) {
+            mFh.loadEFTransparent(EF_GID1, obtainMessage(EVENT_GET_GID1_DONE));
+            mRecordsToLoad++;
+
+            mFh.loadEFTransparent(EF_GID2, obtainMessage(EVENT_GET_GID2_DONE));
+            mRecordsToLoad++;
+        }
+
         // FIXME should examine EF[MSISDN]'s capability configuration
         // to determine which is the voice/data/fax line
         new AdnRecordLoader(mFh).loadFromEF(EF_MSISDN, getExtFromEf(EF_MSISDN), 1,
@@ -1712,11 +1746,13 @@ public class SIMRecords extends IccRecords {
         mFh.loadEFTransparent(EF_CSP_CPHS,obtainMessage(EVENT_GET_CSP_CPHS_DONE));
         mRecordsToLoad++;
 
-        mFh.loadEFTransparent(EF_GID1, obtainMessage(EVENT_GET_GID1_DONE));
-        mRecordsToLoad++;
+        if (!Flags.loadGidEfsEarly()) {
+            mFh.loadEFTransparent(EF_GID1, obtainMessage(EVENT_GET_GID1_DONE));
+            mRecordsToLoad++;
 
-        mFh.loadEFTransparent(EF_GID2, obtainMessage(EVENT_GET_GID2_DONE));
-        mRecordsToLoad++;
+            mFh.loadEFTransparent(EF_GID2, obtainMessage(EVENT_GET_GID2_DONE));
+            mRecordsToLoad++;
+        }
 
         mFh.loadEFTransparent(EF_PLMN_W_ACT, obtainMessage(EVENT_GET_PLMN_W_ACT_DONE));
         mRecordsToLoad++;
