@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2026 The FundamentalOS Project
+ * SPDX-FileCopyrightText: 2026 FundamentalOS
  * SPDX-License-Identifier: Apache-2.0
  */
 
