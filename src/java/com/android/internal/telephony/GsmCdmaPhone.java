@@ -3296,8 +3296,9 @@ public class GsmCdmaPhone extends Phone {
                 mModemN1Mode = (Boolean) ar.result;
                 // The modem only applies SA mode when the radio is powered on: if it comes up
                 // with SA disabled (first boot after a factory reset) and the radio is already
-                // on, enabling it now does nothing until the radio is cycled.
-                if (isNrSaForced() && !mModemN1Mode
+                // on, enabling it now does nothing until the radio is cycled. Only arm this when the
+                // mode is about to be enabled, so that a later change cannot cycle the radio.
+                if (isNrSaForced() && !mModemN1Mode && mN1ModeDisallowedReasons.isEmpty()
                         && mCi.getRadioState() == TelephonyManager.RADIO_POWER_ON) {
                     mForcedN1ModeReregisterPending = true;
                 }
@@ -3311,9 +3312,12 @@ public class GsmCdmaPhone extends Phone {
                     Rlog.e(LOG_TAG, "Failed to Set N1 Mode", ar.exception);
                     // Set failed, so we have no idea at this point.
                     mModemN1Mode = null;
+                    mForcedN1ModeReregisterPending = false;
                 } else if (mForcedN1ModeReregisterPending) {
                     mForcedN1ModeReregisterPending = false;
+                    // Cycling the radio would drop a call; SA then waits for the next power on.
                     if (Boolean.TRUE.equals(mModemN1Mode)
+                            && getState() == PhoneConstants.State.IDLE
                             && mCi.getRadioState() == TelephonyManager.RADIO_POWER_ON) {
                         logd("N1 Mode: enabled while the radio was already on, cycling the radio");
                         setRadioPower(false);
